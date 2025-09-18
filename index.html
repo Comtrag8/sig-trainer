@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SIG Trainer — Static 24</title>
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="flex items-center justify-between mb-4">
+      <h1 class="h1">SIG Trainer</h1>
+      <div class="flex items-center gap-2">
+        <span class="badge info">Mobile-friendly</span>
+        <span class="badge info">ISMP-aware</span>
+        <span id="competencyBadge" class="badge warn" style="display:none"></span>
+      </div>
+    </header>
+
+    <div class="grid cols-3 mb-4">
+      <div class="stat"><div class="label">Item</div><div id="statItem" class="value">—</div></div>
+      <div class="stat"><div class="label">Correct (session)</div><div id="statCorrect" class="value">0</div></div>
+      <div class="stat flex items-center justify-between"><div class="label">Timer</div><div id="timer" class="value" style="font-size:16px">0s</div></div>
+    </div>
+
+    <div id="card" class="card">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <div class="small">Brand / Generic</div>
+          <div class="value" id="brandGeneric" style="font-size:16px">—</div>
+          <div class="small" id="formRoute">—</div>
+        </div>
+        <span id="badgeTrap" class="badge warn" style="display:none">ISMP Trap</span>
+      </div>
+
+      <div class="mt-4">
+        <div class="small">SIG</div>
+        <div id="sigText" style="font-weight:600;font-size:18px">—</div>
+      </div>
+
+      <div id="solveRow" class="mt-4 flex items-center gap-3 small" style="display:none">
+        <span class="muted">Solve for:</span>
+        <div class="toggle">
+          <button id="btnSolveQty">Quantity</button>
+          <button id="btnSolveDays">Days’ supply</button>
+        </div>
+      </div>
+
+      <div class="mt-6 grid" style="gap:16px">
+        <div id="translateRow">
+          <label class="small" style="font-weight:600">Translate to plain English</label>
+          <textarea id="answerTranslate" rows="3" placeholder="e.g., Take 1 tablet by mouth twice daily as needed for pain"></textarea>
+          <p id="hintTranslate" class="small" style="display:none">Hint: Expand Latin (i=1, ii=2, gtt=drop), convert route (po → by mouth), state frequency (bid → twice daily), include PRN reason.</p>
+        </div>
+
+        <div class="grid" style="gap:16px;grid-template-columns:1fr 1fr">
+          <div id="qtyRow" style="display:none">
+            <label class="small" style="font-weight:600">Quantity to dispense</label>
+            <input id="answerQty" type="number" class="input" placeholder="Enter whole number" />
+            <p class="small mt-1">Hint: Quantity rounds UP. Inhaler=200 actuations; oph/otic 20 drops/mL.</p>
+          </div>
+          <div id="daysRow" style="display:none">
+            <label class="small" style="font-weight:600">Days’ supply</label>
+            <input id="answerDays" type="number" class="input" placeholder="Enter whole number" />
+            <p class="small mt-1">Hint: Days’ supply rounds DOWN to a whole day.</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 wrap">
+          <button id="btnHint" class="btn">💡 Get hint</button>
+          <button id="btnGrade" class="btn primary">✔️ Check answers</button>
+          <button id="btnNext" class="btn">Next ➜</button>
+          <button id="btnReset" class="btn">↺ Reset session</button>
+        </div>
+      </div>
+
+      <div id="feedback" class="mt-6" style="display:none">
+        <div class="flex items-center gap-2 mb-2">
+          <span id="badgeResult" class="badge good">All correct</span>
+          <span id="scoreText" class="small">Score: —</span>
+        </div>
+        <div class="grid" style="gap:12px;grid-template-columns:1fr 1fr 1fr">
+          <div id="fbTranslate" class="card" style="display:none"></div>
+          <div id="fbQty" class="card" style="display:none"></div>
+          <div id="fbDays" class="card" style="display:none"></div>
+        </div>
+        <button id="btnToggleRationale" class="btn mt-3">🚩 Show step-by-step rationale</button>
+        <ol id="rationaleList" class="mt-3" style="display:none"></ol>
+        <div id="fbNotes" class="mt-3 small"></div>
+      </div>
+    </div>
+
+    <div class="card mt-6">
+      <div class="flex items-center justify-between mb-3">
+        <div class="value" style="font-weight:600">Session Report</div>
+        <button id="btnClearReport" class="btn small">↺ Clear report</button>
+      </div>
+      <div id="reportEmpty" class="small">Work a few items to see your report here.</div>
+      <div id="reportWrap" style="display:none;overflow:auto">
+        <table class="table">
+          <thead><tr><th>Item</th><th>Score</th><th>Time (s)</th><th>When</th></tr></thead>
+          <tbody id="reportBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <footer class="mt-6">
+      <div>Rules enforced: inhalers = 200 actuations; ophthalmic/otic = 20 drops/mL; Quantity rounds up; Days’ supply rounds down.</div>
+      <div class="mt-1">Educational use only. Always follow institutional policies and ISMP guidelines.</div>
+    </footer>
+  </div>
+
+<script>
+// ---- Constants & Helpers ---------------------------------------------------
+const INHALER_ACTUATIONS = 200;
+const DROPS_PER_ML = 20;
+
+function normalizeText(s){
+  return (s||'').toLowerCase()
+    .replace(/\b(po)\b/g,'by mouth')
+    .replace(/\borally\b/g,'by mouth')
+    .replace(/\bqd\b/g,'once daily')
+    .replace(/\bq\.d\.?\b/g,'once daily')
+    .replace(/\bbid\b/g,'twice daily')
+    .replace(/\bti?d\b/g,'three times daily')
+    .replace(/\bqhs\b/g,'at bedtime')
+    .replace(/\bprn\b/g,'as needed')
+    .replace(/[.,;:!]/g,' ')
+    .replace(/\s+/g,' ')
+    .trim();
+}
+function isAcceptableVariant(ans, accepted){
+  const norm = normalizeText(ans);
+  return accepted.some(a => norm === normalizeText(a));
+}
+const roundUp = (n)=>Math.ceil(n);
+const roundDown = (n)=>Math.floor(n);
+
+// ISMP traps (partial)
+const ISMP_DNU = ["U","IU","QD","Q.D.","QOD","Q.O.D.","MS","MSO4","MgSO4",".5mg","10.0mg","cc","μg"];
+function sigHasISMPTrap(sig){
+  return ISMP_DNU.some(t => new RegExp('(^|[^A-Za-z])'+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^A-Za-z]|$)','i').test(sig));
+}
+
+// Compute math with vice-versa givens supported
+function computeMath({scenario,dosePerAdmin,frequencyPerDay,durationDays,dropsPerAdmin,actuationsPerInhale,insulinUnitsPerDay,unitsPerDevice,givenQtyUnits,givenMl,givenInhalers,givenDevices,givenGrams,givenDaysSupply}){
+  const steps=[]; let qty=null; let daysSupply=null;
+  switch(scenario){
+    case 'tablets_capsules':{
+      const perDay = dosePerAdmin*frequencyPerDay;
+      steps.push('Per-day tablets = dose ('+dosePerAdmin+') × freq/day ('+frequencyPerDay+') = '+perDay);
+      if(Number.isFinite(givenQtyUnits)){
+        daysSupply = Math.floor(givenQtyUnits/perDay);
+        qty = givenQtyUnits;
+        steps.push('Given qty '+givenQtyUnits+' ÷ per-day ('+perDay+') = '+daysSupply+' days (rounded down)');
+      }else if(Number.isFinite(givenDaysSupply)){
+        const raw = perDay*givenDaysSupply;
+        steps.push('Qty raw = per-day ('+perDay+') × given days ('+givenDaysSupply+') = '+raw);
+        qty = Math.ceil(raw); steps.push('Round up quantity ⇒ '+qty);
+        daysSupply = givenDaysSupply;
+      }else{
+        const raw = perDay*durationDays;
+        steps.push('Qty raw = per-day ('+perDay+') × days ('+durationDays+') = '+raw);
+        qty = Math.ceil(raw); steps.push('Round up quantity ⇒ '+qty);
+        daysSupply = Math.floor(qty/perDay);
+        steps.push('Day supply = qty ('+qty+') ÷ per-day ('+perDay+') = '+daysSupply+' days (rounded down)');
+      }
+      break;
+    }
+    case 'oral_liquid':{
+      const perDayMl = dosePerAdmin*frequencyPerDay;
+      steps.push('Per-day mL = dose ('+dosePerAdmin+' mL) × freq/day ('+frequencyPerDay+') = '+perDayMl+' mL');
+      if(Number.isFinite(givenMl)){
+        daysSupply = Math.floor(givenMl/perDayMl);
+        qty = givenMl; steps.push('Given '+givenMl+' mL ÷ per-day ('+perDayMl+') = '+daysSupply+' days (rounded down)');
+      }else if(Number.isFinite(givenDaysSupply)){
+        const rawMl = perDayMl*givenDaysSupply;
+        steps.push('Total mL raw = per-day ('+perDayMl+') × given days ('+givenDaysSupply+') = '+rawMl+' mL');
+        qty = Math.ceil(rawMl); steps.push('Round up mL ⇒ '+qty+' mL');
+        daysSupply = givenDaysSupply;
+      }else{
+        const totalMl = perDayMl*durationDays;
+        steps.push('Total mL = per-day ('+perDayMl+') × days ('+durationDays+') = '+totalMl+' mL');
+        qty = Math.ceil(totalMl); steps.push('Round up mL ⇒ '+qty+' mL');
+        daysSupply = Math.floor(qty/perDayMl);
+        steps.push('Day supply = total mL ('+qty+') ÷ per-day ('+perDayMl+') = '+daysSupply+' days (rounded down)');
+      }
+      break;
+    }
+    case 'ophthalmic_otic':{
+      const mlPerAdmin = dropsPerAdmin / 20;
+      const perDayMl = mlPerAdmin*frequencyPerDay;
+      steps.push('mL per dose = drops ('+dropsPerAdmin+') ÷ 20 = '+mlPerAdmin.toFixed(3)+' mL');
+      steps.push('Per-day mL = '+mlPerAdmin.toFixed(3)+' × freq/day ('+frequencyPerDay+') = '+perDayMl.toFixed(3)+' mL');
+      if(Number.isFinite(givenMl)){
+        daysSupply = Math.floor(givenMl/perDayMl);
+        qty = givenMl; steps.push('Given '+givenMl+' mL ÷ per-day ('+perDayMl.toFixed(3)+') = '+daysSupply+' days (rounded down)');
+      }else if(Number.isFinite(givenDaysSupply)){
+        const rawMl = perDayMl*givenDaysSupply;
+        steps.push('Total mL raw = per-day × given days = '+rawMl.toFixed(2)+' mL');
+        qty = Math.ceil(rawMl); steps.push('Round up mL ⇒ '+qty+' mL');
+        daysSupply = givenDaysSupply;
+      }else{
+        const totalMl = perDayMl*durationDays;
+        steps.push('Total mL = per-day × days ('+durationDays+') = '+totalMl.toFixed(2)+' mL');
+        qty = Math.ceil(totalMl); steps.push('Round up mL ⇒ '+qty+' mL');
+        daysSupply = Math.floor(qty/perDayMl);
+        steps.push('Day supply = total mL ('+qty+') ÷ per-day ('+perDayMl.toFixed(3)+') = '+daysSupply+' days (rounded down)');
+      }
+      break;
+    }
+    case 'inhaler':{
+      const perDayActs = actuationsPerInhale*frequencyPerDay;
+      steps.push('Per-day actuations = '+actuationsPerInhale+' × '+frequencyPerDay+' = '+perDayActs);
+      if(Number.isFinite(givenInhalers)){
+        const totalActs = givenInhalers*200;
+        daysSupply = Math.floor(totalActs/perDayActs);
+        qty = givenInhalers; steps.push('Given '+givenInhalers+' inhaler(s) × 200 = '+totalActs+' acts → days = '+daysSupply+' (rounded down)');
+      }else if(Number.isFinite(givenDaysSupply)){
+        const rawActs = perDayActs*givenDaysSupply;
+        const inhalersNeeded = Math.ceil(rawActs/200);
+        qty = inhalersNeeded; steps.push('Raw actuations = per-day ('+perDayActs+') × given days ('+givenDaysSupply+') = '+rawActs);
+        steps.push('Each inhaler 200 acts ⇒ need '+inhalersNeeded+' inhaler(s)');
+        daysSupply = givenDaysSupply;
+      }else{
+        const totalActs = perDayActs*durationDays;
+        steps.push('Total actuations = per-day ('+perDayActs+') × days ('+durationDays+') = '+totalActs);
+        const inhalersNeeded = Math.ceil(totalActs/200);
+        qty = inhalersNeeded; steps.push('Each inhaler = 200 actuations ⇒ Need '+inhalersNeeded+' inhaler(s)');
+        daysSupply = Math.floor((inhalersNeeded*200)/perDayActs);
+        steps.push('Day supply = (inhalers × 200) ÷ per-day ('+perDayActs+') = '+daysSupply+' days (rounded down)');
+      }
+      break;
+    }
+    case 'insulin':{
+      const perDayUnits = insulinUnitsPerDay;
+      steps.push('Per-day insulin = '+perDayUnits+' units');
+      if(Number.isFinite(givenDevices)){
+        const totalUnits = givenDevices*unitsPerDevice;
+        daysSupply = Math.floor(totalUnits/perDayUnits);
+        qty = givenDevices; steps.push('Given '+givenDevices+' device(s) × '+unitsPerDevice+' = '+totalUnits+' units → days = '+daysSupply+' (rounded down)');
+      }else if(Number.isFinite(givenDaysSupply)){
+        const rawUnits = perDayUnits*givenDaysSupply;
+        const devicesNeeded = Math.ceil(rawUnits/unitsPerDevice);
+        qty = devicesNeeded; steps.push('Raw units = '+perDayUnits+' × '+givenDaysSupply+' = '+rawUnits);
+        steps.push('Each device '+unitsPerDevice+' units ⇒ need '+devicesNeeded+' device(s)');
+        daysSupply = givenDaysSupply;
+      }else{
+        const totalUnits = perDayUnits*durationDays;
+        steps.push('Total units = '+perDayUnits+' × '+durationDays+' = '+totalUnits);
+        const devicesNeeded = Math.ceil(totalUnits/unitsPerDevice);
+        qty = devicesNeeded; steps.push('Each device = '+unitsPerDevice+' units ⇒ Need '+devicesNeeded+' device(s)');
+        daysSupply = Math.floor((devicesNeeded*unitsPerDevice)/perDayUnits);
+        steps.push('Day supply = (devices × '+unitsPerDevice+') ÷ '+perDayUnits+' = '+daysSupply+' days (rounded down)');
+      }
+      break;
+    }
+    case 'topical':{
+      const perDayG = dosePerAdmin*frequencyPerDay;
+      steps.push('Per-day grams = '+dosePerAdmin+' × '+frequencyPerDay+' = '+perDayG+' g');
+      if(Number.isFinite(givenGrams)){
+        daysSupply = Math.floor(givenGrams/perDayG);
+        qty = givenGrams; steps.push('Given '+givenGrams+' g ÷ per-day ('+perDayG+') = '+daysSupply+' days (rounded down)');
+      }else if(Number.isFinite(givenDaysSupply)){
+        const rawG = perDayG*givenDaysSupply;
+        qty = Math.ceil(rawG); steps.push('Raw grams = per-day ('+perDayG+') × given days ('+givenDaysSupply+') = '+rawG+' g → round up ⇒ '+qty+' g');
+        daysSupply = givenDaysSupply;
+      }else{
+        const totalG = perDayG*durationDays;
+        steps.push('Total grams = per-day ('+perDayG+') × days ('+durationDays+') = '+totalG+' g');
+        qty = Math.ceil(totalG); steps.push('Round up grams ⇒ '+qty+' g');
+        daysSupply = Math.floor(qty/perDayG);
+        steps.push('Day supply = grams ('+qty+') ÷ per-day ('+perDayG+') = '+daysSupply+' days (rounded down)');
+      }
+      break;
+    }
+    default: steps.push('No math required.');
+  }
+  return {qty, daysSupply, rationale:steps};
+}
+
+// BANK placeholder
+const BANK = [{"id": "t1", "brand": "Lortab", "generic": "hydrocodone/acetaminophen 5/325 mg", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": "i tab po q6h prn pain", "acceptedTranslations": ["Take 1 tablet by mouth every 6 hours as needed for pain", "Take one tablet by mouth every 6 hours as needed for pain"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 4, "durationDays": 5}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "l1", "brand": "Amoxicillin", "generic": "amoxicillin 400 mg/5 mL", "route": "PO", "dosageForm": "suspension", "scenario": "oral_liquid", "sig": "5 mL po bid x 10 days", "acceptedTranslations": ["Take 5 mL by mouth twice daily for 10 days", "Take 5 milliliters by mouth twice daily for 10 days"], "math": {"dosePerAdmin": 5, "frequencyPerDay": 2, "durationDays": 10}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "o1", "brand": "Timoptic", "generic": "timolol 0.5%", "route": "ophthalmic", "dosageForm": "solution", "scenario": "ophthalmic_otic", "sig": "i gtt ou bid", "acceptedTranslations": ["Instill 1 drop into both eyes twice daily", "Place 1 drop into both eyes twice daily"], "math": {"dropsPerAdmin": 2, "frequencyPerDay": 2, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "i1", "brand": "ProAir HFA", "generic": "albuterol HFA 90 mcg/actuation", "route": "inhalation", "dosageForm": "MDI", "scenario": "inhaler", "sig": "ii puffs q4h prn wheezing", "acceptedTranslations": ["Inhale 2 puffs every 4 hours as needed for wheezing", "Use 2 puffs by inhalation every 4 hours as needed for wheezing"], "math": {"actuationsPerInhale": 2, "frequencyPerDay": 6, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "ins1", "brand": "Lantus SoloStar", "generic": "insulin glargine 100 units/mL", "route": "subcutaneous", "dosageForm": "pen", "scenario": "insulin", "sig": "Inject 24 units sc qhs", "acceptedTranslations": ["Inject 24 units under the skin at bedtime", "Inject 24 units subcutaneously at bedtime"], "math": {"insulinUnitsPerDay": 24, "durationDays": 30, "unitsPerDevice": 300}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "t2_trap", "brand": "\u2014", "generic": "\u2014", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": ".5 mg po qd", "acceptedTranslations": ["Take 0.5 milligrams by mouth once daily", "Take one-half milligram by mouth once daily"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 1, "durationDays": 30}, "ask": {"translate": true, "qty": false, "daysSupply": false}, "type": "free_text", "difficulty": 1}, {"id": "top1", "brand": "Triamcinolone", "generic": "triamcinolone 0.1%", "route": "topical", "dosageForm": "cream", "scenario": "topical", "sig": "Apply 1 g to affected area bid", "acceptedTranslations": ["Apply 1 gram to the affected area twice daily", "Apply one gram to the affected area twice daily"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 2, "durationDays": 14}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "t4", "brand": "Glucophage", "generic": "metformin 500 mg", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": "i tab po bid x 90 days", "acceptedTranslations": ["Take 1 tablet by mouth twice daily for 90 days", "Take one tablet by mouth twice daily for 90 days"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 2, "durationDays": 90}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "t5", "brand": "HydroDIURIL", "generic": "hydrochlorothiazide 25 mg", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": "i tab po qam x 90 days", "acceptedTranslations": ["Take 1 tablet by mouth every morning for 90 days", "Take one tablet by mouth once daily in the morning for 90 days"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 1, "durationDays": 90}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "t6", "brand": "Singulair", "generic": "montelukast 10 mg", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": "i tab po qhs x 30 days", "acceptedTranslations": ["Take 1 tablet by mouth at bedtime for 30 days", "Take one tablet by mouth once daily at bedtime for 30 days"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 1, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "t7", "brand": "Neurontin", "generic": "gabapentin 300 mg", "route": "PO", "dosageForm": "capsule", "scenario": "tablets_capsules", "sig": "ii caps po tid x 30 days", "acceptedTranslations": ["Take 2 capsules by mouth three times daily for 30 days", "Take two capsules by mouth three times daily for 30 days"], "math": {"dosePerAdmin": 2, "frequencyPerDay": 3, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "l2", "brand": "Augmentin", "generic": "amoxicillin/clavulanate 600 mg/5 mL", "route": "PO", "dosageForm": "suspension", "scenario": "oral_liquid", "sig": "7.5 mL po bid x 10 days", "acceptedTranslations": ["Take 7.5 mL by mouth twice daily for 10 days", "Take seven point five milliliters by mouth twice daily for 10 days"], "math": {"dosePerAdmin": 7.5, "frequencyPerDay": 2, "durationDays": 10}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "l3_trap", "brand": "Keflex", "generic": "cephalexin 250 mg/5 mL", "route": "PO", "dosageForm": "suspension", "scenario": "oral_liquid", "sig": "5 cc po tid x 10 days", "acceptedTranslations": ["Take 5 mL by mouth three times daily for 10 days", "Take five milliliters by mouth three times daily for 10 days"], "math": {"dosePerAdmin": 5, "frequencyPerDay": 3, "durationDays": 10}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "o2", "brand": "Xalatan", "generic": "latanoprost 0.005%", "route": "ophthalmic", "dosageForm": "solution", "scenario": "ophthalmic_otic", "sig": "i gtt ou qhs x 30 days", "acceptedTranslations": ["Instill 1 drop into both eyes at bedtime for 30 days", "Place 1 drop into both eyes at bedtime for 30 days"], "math": {"dropsPerAdmin": 2, "frequencyPerDay": 1, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "ot1", "brand": "Ciprodex", "generic": "ciprofloxacin/dexamethasone otic 0.3%/0.1%", "route": "otic", "dosageForm": "suspension", "scenario": "ophthalmic_otic", "sig": "4 gtt ad bid x 7 days", "acceptedTranslations": ["Place 4 drops into the right ear twice daily for 7 days", "Instill 4 drops into the right ear twice daily for 7 days"], "math": {"dropsPerAdmin": 4, "frequencyPerDay": 2, "durationDays": 7}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "i2", "brand": "Symbicort", "generic": "budesonide/formoterol 160/4.5 mcg", "route": "inhalation", "dosageForm": "MDI", "scenario": "inhaler", "sig": "ii puffs bid x 30 days", "acceptedTranslations": ["Inhale 2 puffs twice daily for 30 days", "Use 2 puffs by inhalation twice daily for 30 days"], "math": {"actuationsPerInhale": 2, "frequencyPerDay": 2, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "i3", "brand": "Qvar RediHaler", "generic": "beclomethasone HFA 80 mcg/actuation", "route": "inhalation", "dosageForm": "MDI", "scenario": "inhaler", "sig": "i puff bid x 30 days", "acceptedTranslations": ["Inhale 1 puff twice daily for 30 days", "Use 1 puff by inhalation twice daily for 30 days"], "math": {"actuationsPerInhale": 1, "frequencyPerDay": 2, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "ins2", "brand": "NovoLog FlexPen", "generic": "insulin aspart 100 units/mL", "route": "subcutaneous", "dosageForm": "pen", "scenario": "insulin", "sig": "Inject 12 units sc tid with meals", "acceptedTranslations": ["Inject 12 units under the skin three times daily with meals", "Inject 12 units subcutaneously three times daily with meals"], "math": {"insulinUnitsPerDay": 36, "durationDays": 30, "unitsPerDevice": 300}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "top2", "brand": "Bactroban", "generic": "mupirocin 2% ointment", "route": "topical", "dosageForm": "ointment", "scenario": "topical", "sig": "Apply 1 g to affected area tid x 10 days", "acceptedTranslations": ["Apply 1 gram to the affected area three times daily for 10 days", "Apply one gram to the affected area three times daily for 10 days"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 3, "durationDays": 10}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "top3", "brand": "Lotrimin", "generic": "clotrimazole 1% cream", "route": "topical", "dosageForm": "cream", "scenario": "topical", "sig": "Apply 2 g to feet bid x 14 days", "acceptedTranslations": ["Apply 2 grams to the feet twice daily for 14 days", "Apply two grams to the feet twice daily for 14 days"], "math": {"dosePerAdmin": 2, "frequencyPerDay": 2, "durationDays": 14}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "t3_trap2", "brand": "\u2014", "generic": "\u2014", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": "10.0 mg po qd", "acceptedTranslations": ["Take 10 mg by mouth once daily", "Take ten milligrams by mouth once daily"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 1, "durationDays": 30}, "ask": {"translate": true, "qty": false, "daysSupply": false}, "type": "free_text", "difficulty": 1}, {"id": "t4_trap3", "brand": "\u2014", "generic": "levothyroxine 50 \u03bcg", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": "50 \u03bcg po qd", "acceptedTranslations": ["Take 50 micrograms by mouth once daily", "Take fifty micrograms by mouth once daily"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 1, "durationDays": 30}, "ask": {"translate": true, "qty": false, "daysSupply": false}, "type": "free_text", "difficulty": 1}, {"id": "t5_trap4", "brand": "\u2014", "generic": "morphine sulfate 15 mg", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": "MSO4 15 mg po q4h prn pain", "acceptedTranslations": ["Take morphine sulfate 15 mg by mouth every 4 hours as needed for pain", "Take 15 milligrams of morphine sulfate by mouth every 4 hours as needed for pain"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 6, "durationDays": 5}, "ask": {"translate": true, "qty": false, "daysSupply": false}, "type": "free_text", "difficulty": 2}, {"id": "l4", "brand": "Orapred", "generic": "prednisolone 15 mg/5 mL", "route": "PO", "dosageForm": "solution", "scenario": "oral_liquid", "sig": "10 mL po qd x 5 days", "acceptedTranslations": ["Take 10 mL by mouth once daily for 5 days", "Take 10 milliliters by mouth once daily for 5 days"], "math": {"dosePerAdmin": 10, "frequencyPerDay": 1, "durationDays": 5}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "t8", "brand": "Zoloft", "generic": "sertraline 50 mg", "route": "PO", "dosageForm": "tablet", "scenario": "tablets_capsules", "sig": "i tab po qam x 30 days", "acceptedTranslations": ["Take 1 tablet by mouth every morning for 30 days", "Take one tablet by mouth once daily in the morning for 30 days"], "math": {"dosePerAdmin": 1, "frequencyPerDay": 1, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}, {"id": "o3", "brand": "Polytrim", "generic": "polymyxin B/trimethoprim ophthalmic", "route": "ophthalmic", "dosageForm": "solution", "scenario": "ophthalmic_otic", "sig": "i gtt os qid x 7 days", "acceptedTranslations": ["Instill 1 drop into the left eye four times daily for 7 days", "Place 1 drop into the left eye four times daily for 7 days"], "math": {"dropsPerAdmin": 1, "frequencyPerDay": 4, "durationDays": 7}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 2}, {"id": "l5", "brand": "Zyrtec", "generic": "cetirizine 1 mg/mL", "route": "PO", "dosageForm": "syrup", "scenario": "oral_liquid", "sig": "10 mL po qd x 30 days", "acceptedTranslations": ["Take 10 mL by mouth once daily for 30 days", "Take 10 milliliters by mouth once daily for 30 days"], "math": {"dosePerAdmin": 10, "frequencyPerDay": 1, "durationDays": 30}, "ask": {"translate": true, "qty": true, "daysSupply": true}, "type": "fill_in", "difficulty": 1}];
+
+// App state and UI logic -----------------------------------------------------
+let idx=0, answers={translate:'', qty:'', daysSupply:''}, result=null, history=[], giveHint=false, solveTarget='qty', seconds=0, timer=null;
+
+const el = (id)=>document.getElementById(id);
+const eBrandGeneric=el('brandGeneric'), eFormRoute=el('formRoute'), eTrap=el('badgeTrap'), eSig=el('sigText');
+const eItem=el('statItem'), eCorrect=el('statCorrect'), eTimer=el('timer'), eComp=el('competencyBadge');
+const eTranslateRow=el('translateRow'), eAnsTr=el('answerTranslate'), eHintTr=el('hintTranslate');
+const eQtyRow=el('qtyRow'), eAnsQ=el('answerQty'), eDaysRow=el('daysRow'), eAnsD=el('answerDays');
+const eSolveRow=el('solveRow'), btnSolveQty=el('btnSolveQty'), btnSolveDays=el('btnSolveDays');
+const btnHint=el('btnHint'), btnGrade=el('btnGrade'), btnNext=el('btnNext'), btnReset=el('btnReset');
+const fbWrap=el('feedback'), fbBadge=el('badgeResult'), fbScore=el('scoreText'), fbTr=el('fbTranslate'), fbQty=el('fbQty'), fbDays=el('fbDays');
+const btnRat=el('btnToggleRationale'), ratList=el('rationaleList'), fbNotes=el('fbNotes');
+const repEmpty=el('reportEmpty'), repWrap=el('reportWrap'), repBody=el('reportBody');
+
+function startTimer(){ if(timer) clearInterval(timer); seconds=0; eTimer.textContent = seconds+'s'; timer=setInterval(()=>{ seconds++; eTimer.textContent = seconds+'s'; },1000); }
+function competencyBadge(){
+  if(!history.length){ eComp.style.display='none'; return; }
+  const last=history.slice(-10);
+  const pct = ( last.reduce((a,r)=>a+r.score,0) / last.reduce((a,r)=>a+r.total,0) )*100;
+  eComp.style.display='inline-flex';
+  if(pct>=90){ eComp.className='badge good'; eComp.textContent='Competency: Advanced'; }
+  else if(pct>=75){ eComp.className='badge info'; eComp.textContent='Competency: Proficient'; }
+  else { eComp.className='badge warn'; eComp.textContent='Competency: Developing'; }
+}
+
+function displayedSig(item){
+  let sig=item.sig||'';
+  const m=item.math||{};
+  const lower=sig.toLowerCase();
+  const hasDuration=(lower.includes(' x ') && (lower.includes(' day')||lower.includes(' days')));
+  const hasDisp=lower.includes('disp');
+  const append=(txt)=>{ if(!txt) return; sig = sig + (sig.endsWith('.')?' ':' ') + txt; };
+  if(solveTarget==='qty' && !hasDuration){
+    const daysText = (typeof m.durationDays==='number')?('x '+m.durationDays+' days'):'x ___ days';
+    append(daysText);
+  }
+  if(solveTarget==='days' && !hasDisp){
+    let disp=null;
+    switch(item.scenario){
+      case 'tablets_capsules': disp = (typeof m.givenQtyUnits==='number')?('Disp #'+m.givenQtyUnits):'Disp #___'; break;
+      case 'oral_liquid':
+      case 'ophthalmic_otic': disp=(typeof m.givenMl==='number')?('Disp '+m.givenMl+' mL'):'Disp ___ mL'; break;
+      case 'inhaler': disp=(typeof m.givenInhalers==='number')?('Disp '+m.givenInhalers+' inhaler(s)'):'Disp ___ inhaler(s)'; break;
+      case 'insulin': disp=(typeof m.givenDevices==='number')?('Disp '+m.givenDevices+' pen(s)/vial(s)'):'Disp ___ pen(s)/vial(s)'; break;
+      case 'topical': disp=(typeof m.givenGrams==='number')?('Disp '+m.givenGrams+' g'):'Disp ___ g'; break;
+      default: disp='Disp #___';
+    }
+    append(disp);
+  }
+  return sig;
+}
+
+function render(){
+  const item=BANK[idx];
+  eItem.textContent=(idx+1)+' / '+BANK.length;
+  eCorrect.textContent=history.filter(h=>h.correct).length;
+  eBrandGeneric.textContent = item.brand+' • '+item.generic;
+  eFormRoute.textContent = item.dosageForm+' — '+item.route;
+  eTrap.style.display = sigHasISMPTrap(item.sig)?'inline-flex':'none';
+  eSig.textContent = displayedSig(item);
+
+  if(item.ask.qty && item.ask.daysSupply){
+    eSolveRow.style.display='flex';
+    btnSolveQty.classList.toggle('active', solveTarget==='qty');
+    btnSolveDays.classList.toggle('active', solveTarget==='days');
+  }else{
+    eSolveRow.style.display='none';
+  }
+
+  eTranslateRow.style.display = item.ask.translate ? 'block' : 'none';
+  eQtyRow.style.display = (solveTarget==='qty' && item.ask.qty) ? 'block':'none';
+  eDaysRow.style.display = (solveTarget==='days' && item.ask.daysSupply) ? 'block':'none';
+
+  eAnsTr.value = answers.translate||'';
+  eAnsQ.value = answers.qty||'';
+  eAnsD.value = answers.daysSupply||'';
+
+  if(result){
+    fbWrap.style.display='block';
+    fbBadge.className = 'badge ' + (result.correctAll?'good':'warn');
+    fbBadge.textContent = result.correctAll?'All correct':'Keep going';
+    fbScore.textContent = 'Score: '+result.score+' / '+result.total;
+
+    if(item.ask.translate){
+      fbTr.style.display='block';
+      fbTr.innerHTML = '<div class="small" style="font-weight:600;margin-bottom:4px">Translation</div>' +
+        '<div>'+(result.checks.translate?'✓ Looks good':'✗ Not quite')+'</div>' +
+        (!result.checks.translate ? ('<div class="small mt-2">Accepted examples:<ul style="margin:6px 0 0 16px;list-style:disc"><li>'+item.acceptedTranslations.slice(0,2).join('</li><li>')+'</li></ul></div>') : '');
+    } else { fbTr.style.display='none'; }
+
+    if((solveTarget==='qty' || !item.ask.daysSupply) && item.ask.qty){
+      fbQty.style.display='block';
+      fbQty.innerHTML = '<div class="small" style="font-weight:600;margin-bottom:4px">Quantity</div>' +
+        '<div>'+(result.checks.qty?'✓ Correct':'✗ Correct qty: '+result.mathOut.qty)+'</div>';
+    } else { fbQty.style.display='none'; }
+
+    if((solveTarget==='days' || !item.ask.qty) && item.ask.daysSupply){
+      fbDays.style.display='block';
+      fbDays.innerHTML = '<div class="small" style="font-weight:600;margin-bottom:4px">Days’ Supply</div>' +
+        '<div>'+(result.checks.daysSupply?'✓ Correct':'✗ Correct days: '+result.mathOut.daysSupply)+'</div>';
+    } else { fbDays.style.display='none'; }
+
+    btnRat.style.display='inline-block';
+    ratList.style.display = 'none';
+    ratList.innerHTML = '';
+    (result.mathOut?.rationale||[]).forEach((line)=>{
+      const li=document.createElement('li'); li.textContent=line; ratList.appendChild(li);
+    });
+
+    const notes = [];
+    if(sigHasISMPTrap(item.sig)){ notes.push('Safety flag: ISMP Do-Not-Use abbreviation/format present. Correct it in your translation.'); }
+    (result.feedback||[]).forEach(f=>notes.push(f));
+    fbNotes.innerHTML = notes.map(n=>'• '+n).join('<br/>');
+  } else {
+    fbWrap.style.display='none';
+  }
+
+  if(history.length===0){
+    repEmpty.style.display='block'; repWrap.style.display='none'; repBody.innerHTML='';
+  }else{
+    repEmpty.style.display='none'; repWrap.style.display='block';
+    repBody.innerHTML='';
+    history.forEach((r)=>{
+      const tr=document.createElement('tr');
+      tr.innerHTML='<td class="py-2">'+r.id+'</td><td>'+r.score+'/'+r.total+'</td><td>'+r.seconds+'</td><td>'+new Date(r.time).toLocaleString()+'</td>';
+      repBody.appendChild(tr);
+    });
+  }
+
+  competencyBadge();
+}
+
+function resetAnswers(){
+  answers={translate:'', qty:'', daysSupply:''}; result=null; giveHint=false;
+  document.getElementById('hintTranslate').style.display='none';
+}
+function nextItem(){ idx=(idx+1)%BANK.length; resetAnswers(); startTimer(); render(); }
+function grade(){
+  const item=BANK[idx];
+  const checks={translate:null, qty:null, daysSupply:null};
+  const feedback=[];
+  if(item.ask.translate){
+    const ok=isAcceptableVariant(answers.translate, item.acceptedTranslations);
+    checks.translate=ok; if(!ok){ feedback.push('Translation not quite right. Check dose words, route, frequency wording, and PRN phrase.'); }
+  }
+  let mathOut=null;
+  if(item.ask.qty || item.ask.daysSupply){
+    mathOut = computeMath({scenario:item.scenario, ...item.math});
+    if((solveTarget==='qty'||!item.ask.daysSupply) && item.ask.qty){
+      const qAns=parseInt(String(answers.qty||'').trim(),10);
+      checks.qty = (qAns===mathOut.qty);
+      if(!checks.qty) feedback.push('Quantity is off. Recompute with rounding UP.');
+    }
+    if((solveTarget==='days'||!item.ask.qty) && item.ask.daysSupply){
+      const dAns=parseInt(String(answers.daysSupply||'').trim(),10);
+      checks.daysSupply = (dAns===mathOut.daysSupply);
+      if(!checks.daysSupply) feedback.push('Days’ supply is off. Recompute with rounding DOWN.');
+    }
+  }
+  const askedKeys=['translate', (solveTarget==='qty'||!item.ask.daysSupply)?'qty':'daysSupply'].filter(k => k==='translate' || item.ask[k]);
+  const score = askedKeys.reduce((s,k)=>s+(checks[k]?1:0),0);
+  const total = askedKeys.length||1;
+  const correctAll = (score===total);
+  result={checks,feedback,mathOut,score,total,correctAll};
+  history=[...history, {id:item.id, seconds, correct:correctAll, score, total, time:new Date().toISOString()}];
+  render();
+}
+function updateSolveTarget(t){ solveTarget=t; render(); }
+
+document.getElementById('btnSolveQty').onclick=()=>updateSolveTarget('qty');
+document.getElementById('btnSolveDays').onclick=()=>updateSolveTarget('days');
+document.getElementById('btnHint').onclick=()=>{ giveHint=true; document.getElementById('hintTranslate').style.display='block'; };
+document.getElementById('btnGrade').onclick=grade;
+document.getElementById('btnNext').onclick=nextItem;
+document.getElementById('btnReset').onclick=()=>{ idx=0; history=[]; resetAnswers(); startTimer(); render(); };
+document.getElementById('btnToggleRationale').onclick=()=>{ const vis = ratList.style.display==='none'; ratList.style.display=vis?'block':'none'; document.getElementById('btnToggleRationale').textContent = (vis?'🚩 Hide':'🚩 Show')+' step-by-step rationale'; };
+document.getElementById('btnClearReport').onclick=()=>{ history=[]; render(); };
+document.getElementById('answerTranslate').oninput=(e)=>{ answers.translate=e.target.value; };
+document.getElementById('answerQty').oninput=(e)=>{ answers.qty=e.target.value; };
+document.getElementById('answerDays').oninput=(e)=>{ answers.daysSupply=e.target.value; };
+
+startTimer();
+render();
+</script>
+</body>
+</html>
